@@ -6,7 +6,9 @@ A mobile-first community fitness experience for improving intelligence systems t
 
 ## Current release
 
-**Gym OS v0.1 — Local prototype**
+**Gym OS v0.1 — Live local-first prototype**
+
+The working tree includes Supabase Auth UI, account session handling, profile/training sync code, and a namespaced RLS migration. The core migration has now been applied to the selected Supabase project. Both Kettle Culture tables have RLS enabled and forced, ownership-scoped policies, and least-privilege grants. The two GitHub Actions build secrets (`VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY`) are configured. The deployment workflow injects them at build time; no key is stored in source control. Before account flows are considered production-ready, add the GitHub Pages URL to Supabase Auth's allowed redirect URLs, verify the Site URL and email delivery settings, and complete sign-up/sign-in and cross-device tests.
 
 ### Included
 - Six training rooms: Weight Room, Exercise Room, Spotter Station, Sports Arena, Rec Room, Recovery Room
@@ -19,8 +21,8 @@ A mobile-first community fitness experience for improving intelligence systems t
 - Browser-local persistence for prototype progress
 
 ### Important limitations
-- No production authentication or shared database yet.
-- Progress is stored in the current browser only.
+- Cloud schema is provisioned, but production authentication is not enabled on the live site until environment variables, email confirmation, and end-to-end tests are complete.
+- Until deployment is configured, the live site continues to store progress in the current browser only.
 - Demo leaderboard members are illustrative, not real people.
 - XP is a participation mechanic, not proof of model capability.
 - Capability scores and avatar growth are visual metaphors. Actual improvement must be demonstrated with repeatable task tests.

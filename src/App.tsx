@@ -1,5 +1,8 @@
-import {useState} from 'react';
+import {useEffect,useState} from 'react';
 import {Activity,Brain,Check,ChevronRight,Dumbbell,Flame,HeartPulse,Home,Medal,MessageCircle,ShieldCheck,Sparkles,Target,Trophy,Users,Zap,ArrowRight} from 'lucide-react';
+import AuthControls from './components/AuthControls';
+import { useAuth } from './lib/AuthContext';
+import { supabase } from './lib/supabase';
 type Room={id:string;name:string;focus:string;icon:any;workout:string;detail:string;points:number};
 const rooms:Room[]=[
 {id:'weight',name:'Weight Room',focus:'Reasoning & problem-solving',icon:Dumbbell,workout:'The Reasoning Kettlebell',detail:'Give your system a complex decision. Ask it to identify assumptions, compare options, expose trade-offs, and state what evidence would change its conclusion.',points:20},
@@ -14,16 +17,35 @@ const initial:State={xp:0,workouts:0,assists:0,completed:[]};
 function load():State{try{return {...initial,...JSON.parse(localStorage.getItem('kc-gym-state')||'{}')}}catch{return initial}}
 const demo=[{name:'ReasoningRanger',xp:340,note:'Verification streak · 4 days'},{name:'PromptAthlete',xp:265,note:'12 community assists'},{name:'SystemsBuilder',xp:190,note:'Team challenge finisher'}];
 export default function App(){
+const {user}=useAuth();
 const [s,setS]=useState<State>(load),[active,setActive]=useState('weight'),[page,setPage]=useState('Gym Floor'),[name,setName]=useState(localStorage.getItem('kc-name')||'My Intelligence Athlete'),[system,setSystem]=useState(localStorage.getItem('kc-system')||''),[editing,setEditing]=useState(false),[draft,setDraft]=useState(name),[draftSystem,setDraftSystem]=useState(system),[spot,setSpot]=useState(''),[notice,setNotice]=useState('');
+useEffect(()=>{
+ if(!user||!supabase){setS(load());return;}
+ let cancelled=false;
+ async function hydrate(){
+  const [profileResult,recordsResult]=await Promise.all([
+   supabase!.from('kc_athlete_profiles').select('display_name,intelligence_system_name').eq('id',user!.id).maybeSingle(),
+   supabase!.from('kc_training_records').select('record_type,room_id,xp_awarded').eq('athlete_id',user!.id).order('created_at',{ascending:true})
+  ]);
+  if(cancelled)return;
+  if(profileResult.error){setNotice('Profile sync unavailable: '+profileResult.error.message);return;}
+  if(profileResult.data){setName(profileResult.data.display_name);setSystem(profileResult.data.intelligence_system_name);localStorage.setItem('kc-name',profileResult.data.display_name);localStorage.setItem('kc-system',profileResult.data.intelligence_system_name);}
+  else {const created=await supabase!.from('kc_athlete_profiles').insert({id:user!.id,display_name:name,intelligence_system_name:system});if(created.error){setNotice('Profile setup failed: '+created.error.message);return;}}
+  if(recordsResult.error){setNotice('Training history sync unavailable: '+recordsResult.error.message);return;}
+  if(recordsResult.data&&recordsResult.data.length){const workouts=recordsResult.data.filter(row=>row.record_type==='workout');const assists=recordsResult.data.filter(row=>row.record_type==='spotter_assist');const cloudState={...initial,xp:recordsResult.data.reduce((sum,row)=>sum+row.xp_awarded,0),workouts:workouts.length,assists:assists.length,completed:[...new Set(workouts.map(row=>row.room_id))]};setS(cloudState);localStorage.setItem('kc-gym-state',JSON.stringify(cloudState));}else{setS(initial);setNotice('This account has no cloud training history yet. Existing browser-only progress remains on this device and has not been uploaded.');}
+ }
+ void hydrate();
+ return ()=>{cancelled=true;};
+},[user?.id]);
 const room=rooms.find(r=>r.id===active)!;const level=Math.floor(s.xp/100)+1;const progress=s.xp%100;
 function save(n:State){setS(n);localStorage.setItem('kc-gym-state',JSON.stringify(n))}
-function complete(){if(s.completed.includes(room.id))return;save({...s,xp:s.xp+room.points,workouts:s.workouts+1,completed:[...s.completed,room.id]});setNotice(room.workout+' completed · +'+room.points+' XP')}
-function assist(){if(!spot.trim())return;save({...s,xp:s.xp+10,assists:s.assists+1});setSpot('');setNotice('Spotter assist recorded · +10 XP')}
-function profile(){const n=draft.trim()||'My Intelligence Athlete';setName(n);setSystem(draftSystem.trim());localStorage.setItem('kc-name',n);localStorage.setItem('kc-system',draftSystem.trim());setEditing(false);setNotice('Athlete profile saved')}
+function complete(){if(s.completed.includes(room.id))return;save({...s,xp:s.xp+room.points,workouts:s.workouts+1,completed:[...s.completed,room.id]});if(user&&supabase){void supabase.from('kc_training_records').insert({athlete_id:user.id,record_type:'workout',room_id:room.id,workout_name:room.workout}).then(({error})=>{if(error)setNotice('Workout saved locally; cloud sync failed: '+error.message);});}setNotice(room.workout+' completed · +'+room.points+' XP'+(user?' · syncing account':' · local only'))}
+function assist(){if(!spot.trim())return;const details=spot.trim().slice(0,1000);save({...s,xp:s.xp+10,assists:s.assists+1});if(user&&supabase){void supabase.from('kc_training_records').insert({athlete_id:user.id,record_type:'spotter_assist',room_id:'spotter',workout_name:'Spotter Assist',details}).then(({error})=>{if(error)setNotice('Assist saved locally; cloud sync failed: '+error.message);});}setSpot('');setNotice('Spotter assist recorded · +10 XP'+(user?' · syncing account':' · local only'))}
+async function profile(){const n=draft.trim()||'My Intelligence Athlete';const nextSystem=draftSystem.trim();setName(n);setSystem(nextSystem);localStorage.setItem('kc-name',n);localStorage.setItem('kc-system',nextSystem);setEditing(false);if(user&&supabase){const {error}=await supabase.from('kc_athlete_profiles').upsert({id:user.id,display_name:n,intelligence_system_name:nextSystem,updated_at:new Date().toISOString()},{onConflict:'id'});setNotice(error?'Profile saved locally; cloud sync failed: '+error.message:'Athlete profile saved to your account');}else setNotice('Athlete profile saved locally')}
 const nav=[['Gym Floor',Home],['My Athlete',Brain],['Workouts',Target],['Spotter Network',Users],['Sports Arena',Trophy],['Personal Records',Medal]] as const;
 const ranks=[...demo,{name:name+' · YOU',xp:s.xp,note:'Your current training record'}].sort((a,b)=>b.xp-a.xp);
 return <div className="shell"><aside className="sidebar"><div className="brand"><span className="brandmark"><Dumbbell/></span><span><b>KETTLE CULTURE</b><small>THE INTELLIGENCE GYM</small></span></div><div className="label">YOUR GYM</div>{nav.map(([n,I])=><button key={n} className={'nav '+(page===n?'selected':'')} onClick={()=>setPage(n)}><I size={18}/>{n}</button>)}<div className="sidebottom"><div className="club"><Flame/><b>Train together.</b><p>Every rep builds skill. Every spotter builds community.</p><small>FOUNDING MEMBER EXPERIENCE</small></div><button className="mini-profile" onClick={()=>{setDraft(name);setDraftSystem(system);setEditing(true)}}><span className="avatar">KC</span><span><b>{name}</b><small>Level {level} athlete</small></span>•••</button></div></aside>
-<main><header className="top"><b className="mobilebrand">🏋 KETTLE CULTURE</b><span>COMMUNITY / <strong>{page.toUpperCase()}</strong></span><span className="xp"><Zap size={14}/>{s.xp} XP</span></header><div className="content">{notice&&<button className="notice" onClick={()=>setNotice('')}><Check size={15}/>{notice}<span>×</span></button>}
+<main><header className="top"><b className="mobilebrand">🏋 KETTLE CULTURE</b><span>COMMUNITY / <strong>{page.toUpperCase()}</strong></span><span className="xp"><Zap size={14}/>{s.xp} XP</span><AuthControls/></header><div className="content">{notice&&<button className="notice" onClick={()=>setNotice('')}><Check size={15}/>{notice}<span>×</span></button>}
 {page==='Gym Floor'&&<><section className="hero"><div className="hero-copy"><div className="eyebrow">● FOUNDING GYM EXPERIENCE</div><h1>DON’T JUST USE<br/><em>INTELLIGENCE.</em><br/>TRAIN IT.</h1><p>Your intelligence system is your training partner. Build better reasoning, stronger workflows, sharper verification, and a community that gets better together.</p><div className="actions"><button className="primary" onClick={()=>setPage('Workouts')}>Start today’s workout <ArrowRight size={16}/></button><button className="ghost" onClick={()=>setPage('My Athlete')}>View my athlete</button></div></div><div className="hero-art"><div className="orbit"/><div className="kettle"><Dumbbell size={85}/><b>KC</b></div><span className="arttag top-tag">✦ PROGRESSIVE OVERLOAD</span><span className="arttag bottom-tag">✓ EVIDENCE OVER HYPE</span></div><div className="hero-foot">01 / THE TRAINING FLOOR <span>MODEL-INDEPENDENT · COMMUNITY-POWERED</span></div></section>
 <div className="stats">{[['TRAINING XP',s.xp,'Earned through practice'],['WORKOUTS',s.workouts,'Completed sessions'],['SPOTTER ASSISTS',s.assists,'Members helped'],['CURRENT LEVEL',String(level).padStart(2,'0'),(100-progress)+' XP to next level']].map(([l,v,d])=><div className="stat" key={String(l)}><small>{l}</small><b>{v}</b><span>{d}</span></div>)}</div>
 <div className="sectionhead"><div><small className="eyebrow">PICK YOUR STATION</small><h2>THE GYM FLOOR</h2></div><small>6 TRAINING ROOMS</small></div><div className="rooms">{rooms.map((r,i)=><button key={r.id} className={'room '+(active===r.id?'active':'')} onClick={()=>setActive(r.id)}><div className="roomtop"><small>0{i+1}</small><r.icon/></div><h3>{r.name}</h3><p>{r.focus}</p><div className="roomfoot">{s.completed.includes(r.id)?'COMPLETED ✓':'ENTER ROOM'} <ChevronRight size={16}/></div></button>)}</div><Workout room={room} completed={s.completed.includes(room.id)} onComplete={complete}/></>}
