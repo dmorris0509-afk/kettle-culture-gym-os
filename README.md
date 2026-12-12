@@ -66,3 +66,15 @@ npm run preview
 ## Product principle
 
 **Evidence before complexity.** Reward meaningful improvement, not comment volume. Protect member privacy and never imply that ordinary prompts or comments directly retrain a model's underlying weights.
+
+
+## Mac-local training memory
+
+A local companion script can preserve exercise responses, evidence-based assessments, and reusable lessons on the Mac that runs this repository. It does **not** modify model weights or automatically retrain an underlying SI model. It creates a private, inspectable practice record that can inform future exercises and system improvements.
+
+```bash
+node scripts-kc-training.mjs seed   # records the first evaluated workout once
+node scripts-kc-training.mjs report # rebuilds and displays the local lessons summary
+```
+
+The `/training/` directory is excluded from Git so private workout records stay on this Mac unless you deliberately export or share them. Review each record before sharing it with other members.

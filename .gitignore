@@ -4,3 +4,6 @@ dist/
 .env
 .env.*
 !.env.example
+
+# Private, Mac-local training memory (never publish member responses)
+/training/
